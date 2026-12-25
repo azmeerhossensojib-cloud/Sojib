@@ -7,6 +7,7 @@
 <meta name="theme-color" content="#4f46e5" />
 <meta name="description" content="Personal Finance Manager — track assets, liabilities, monthly budgets, hand cost cycles, and client visit bills." />
 <title>Personal Finance Manager</title>
+<link rel="manifest" href="manifest.webmanifest" />
 
 <!-- Favicon (inline SVG, no external file needed) -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%234f46e5'/%3E%3Cstop offset='100%25' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='32' fill='url(%23g)'/%3E%3Ctext x='32' y='42' font-family='monospace' font-size='28' font-weight='600' fill='white' text-anchor='middle'%3E৳%3C/text%3E%3C/svg%3E" />
@@ -168,6 +169,24 @@ function cycleLabel(cycleKey) {
   return `24 ${startM} – 23 ${endM} ${endDate.getFullYear()}`;
 }
 
+/* Expense rows of a month, with Hand Cost synced from that month's cycle */
+function expenseRows(state, key) {
+  const data = state.months[key] || emptyMonth();
+  const cyc = state.handCostCycles[key];
+  if (!cyc) return data.expense;
+  const total = cycleDates(key).reduce((t, d) => {
+    const e = cyc.daily?.[d];
+    return e ? t + num(e.officeActual) + num(e.handActual) : t;
+  }, 0);
+  return data.expense.map((r) => (r.head === "Hand Cost" ? { ...r, actual: total } : r));
+}
+const sumOf = (rows, field) => rows.reduce((t, r) => t + num(r[field]), 0);
+function shiftKey(key, by) {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, m - 1 + by, 1);
+  return monthKey(d.getFullYear(), d.getMonth() + 1);
+}
+
 /* Budget usage status: green <50%, yellow 50-84%, red >=85% or exceeded */
 function usageStatus(budget, actual) {
   const b = num(budget), a = num(actual);
@@ -231,9 +250,13 @@ function StatCard({ label, value, tone = "neutral", icon: Icon, statusColor, sta
 }
 
 function IconBtn({ onClick, children, title, danger }) {
+  const handle = () => {
+    if (danger && !window.confirm("Ei row ta delete korben?")) return;
+    onClick();
+  };
   return (
     <button
-      onClick={onClick}
+      onClick={handle}
       title={title}
       className={`p-1.5 rounded-md border transition-colors shrink-0 ${
         danger
@@ -647,6 +670,25 @@ function MonthlyBudgetTab({ state, setState, year, month, setYear, setMonth }) {
 
   const years = Array.from({ length: 9 }, (_, i) => 2023 + i);
 
+  const copyLastMonth = () => {
+    const prev = state.months[shiftKey(key, -1)];
+    if (!prev) return window.alert("Ager mash e kono budget save kora nei.");
+    if (!window.confirm("Ager mash er budget ei mash e copy hobe. Actual amount thik thakbe. Chalu korbo?")) return;
+    ensure((cur) => {
+      const merge = (now, old) => {
+        const rows = now.map((r) => {
+          const o = old.find((x) => x.head === r.head);
+          return o ? { ...r, budget: o.budget } : r;
+        });
+        old.forEach((o) => {
+          if (!now.some((r) => r.head === o.head)) rows.push({ id: uid(), head: o.head, budget: o.budget, actual: 0, notes: "" });
+        });
+        return rows;
+      };
+      return { ...cur, income: merge(cur.income, prev.income), expense: merge(cur.expense, prev.expense) };
+    });
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
@@ -659,6 +701,7 @@ function MonthlyBudgetTab({ state, setState, year, month, setYear, setMonth }) {
           <Select value={month} onChange={(e) => setMonth(Number(e.target.value))} options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))} />
         </div>
         <span className="text-xs text-[#7d8f86] pb-2">Editing sheet: <span className="text-[#c9a227] font-mono">{MONTH_NAMES[month - 1]} {year}</span></span>
+        <GhostBtn onClick={copyLastMonth}>Copy last month budget</GhostBtn>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -709,8 +752,8 @@ function MonthlyBudgetTab({ state, setState, year, month, setYear, setMonth }) {
         />
         <div className="flex items-center gap-4 mt-3 text-[11px] text-[#7d8f86]">
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.green }}></span> Below 50% used</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.yellow }}></span> 50–90% used</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.red }}></span> 90%+ or exceeded</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.yellow }}></span> 50–84% used</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.red }}></span> 85%+ or exceeded</span>
         </div>
         {cycleTotalsForMonth !== null && (
           <p className="text-[11px] text-[#7d8f86] mt-2">Hand Cost actual is synced automatically from the Hand Cost Budget tab for this month's cycle.</p>
@@ -921,6 +964,114 @@ function VisitBillTab({ state, setState }) {
 }
 
 /* ---------------------------------------------------------------------- */
+/*  Insights                                                               */
+/* ---------------------------------------------------------------------- */
+function Info({ title, sub, children }) {
+  return (
+    <Card className="p-4">
+      <SectionTitle sub={sub}>{title}</SectionTitle>
+      <div className="space-y-1.5 text-sm">{children}</div>
+    </Card>
+  );
+}
+function Line2({ left, right, color }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-[#c8d3ce] break-words min-w-0">{left}</span>
+      <span className="font-mono shrink-0" style={{ color: color || "#e9e4d8" }}>{right}</span>
+    </div>
+  );
+}
+const Empty = ({ text }) => <p className="text-xs text-[#7d8f86]">{text}</p>;
+
+function Insights({ state, monthK, income, expense, rows }) {
+  const rate = income > 0 ? Math.round(((income - expense) / income) * 100) : null;
+
+  const today = new Date(todayISO() + "T00:00:00");
+  const dues = [
+    ...state.liabilities.cards.map((c) => ({ id: c.id, name: c.cardName || "Card", date: c.dueDate, amount: num(c.outstanding), bill: num(c.outstanding) })),
+    ...state.liabilities.loans.map((l) => ({ id: l.id, name: l.loanName || "Loan", date: l.dueDate, amount: num(l.outstanding), bill: num(l.emi) || num(l.outstanding) })),
+  ]
+    .filter((d) => d.amount > 0 && d.date)
+    .map((d) => ({ ...d, days: Math.round((new Date(d.date + "T00:00:00") - today) / 86400000) }))
+    .filter((d) => d.days <= 7)
+    .sort((a, b) => a.days - b.days);
+
+  const prev = expenseRows(state, shiftKey(monthK, -1));
+  const hasPrev = sumOf(prev, "actual") > 0;
+  const changes = rows
+    .map((r) => ({ id: r.id, head: r.head, diff: num(r.actual) - sumOf(prev.filter((p) => p.head === r.head), "actual") }))
+    .filter((r) => r.diff !== 0)
+    .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))
+    .slice(0, 5);
+
+  const top = rows.filter((r) => num(r.actual) > 0).sort((a, b) => num(b.actual) - num(a.actual)).slice(0, 5);
+  const over = rows.filter((r) => num(r.budget) > 0 && num(r.actual) > num(r.budget));
+
+  const liquid = sumOf(state.assets.filter((a) => /cash|bkash/i.test(a.name)), "amount");
+  const recent = [0, -1, -2].map((i) => sumOf(expenseRows(state, shiftKey(monthK, i)), "actual")).filter((v) => v > 0);
+  const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 0;
+
+  const now = new Date();
+  const curKey = monthKey(now.getFullYear(), now.getMonth() + 1);
+  const ck = now.getDate() >= 24 ? curKey : shiftKey(curKey, -1);
+  const cyc = state.handCostCycles[ck];
+  const dates = cycleDates(ck);
+  let budget = 0, spent = 0;
+  dates.forEach((d) => {
+    const e = cyc?.daily?.[d];
+    if (e) { budget += num(e.officeBudget) + num(e.handBudget); spent += num(e.officeActual) + num(e.handActual); }
+  });
+  const left = dates.filter((d) => d >= todayISO()).length;
+
+  const trend = Object.keys(state.netWorth || {}).sort().slice(-12).map((k) => ({
+    month: `${MONTH_NAMES[Number(k.slice(5)) - 1].slice(0, 3)} ${k.slice(2, 4)}`,
+    Net: state.netWorth[k],
+  }));
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <Info title="Key Numbers" sub="Ek nojore">
+        <Line2 left="Savings rate (selected month)" right={rate === null ? "—" : rate + "%"} color={rate < 0 ? COLOR.red : COLOR.green} />
+        <Line2 left="Emergency fund (Cash + Bkash)" right={avg > 0 ? (liquid / avg).toFixed(1) + " mash" : "—"} />
+        <Line2 left={`Hand cost daily limit (${left} din baki)`} right={budget > 0 && left > 0 ? fmt(Math.max(0, budget - spent) / left) : "—"} />
+      </Info>
+      <Info title="Upcoming Due" sub="Agami 7 din o par hoye jawa">
+        {dues.length === 0 && <Empty text="Kono due nei." />}
+        {dues.map((d) => (
+          <Line2 key={d.id} left={`${d.name} · ${d.days < 0 ? -d.days + " din par" : d.days === 0 ? "aj" : d.days + " din baki"}`} right={fmt(d.bill)} color={d.days <= 1 ? COLOR.red : COLOR.yellow} />
+        ))}
+      </Info>
+      <Info title="Vs Last Month" sub="Sobcheye beshi poriborton">
+        {!hasPrev && <Empty text="Ager mash er data nei." />}
+        {hasPrev && changes.map((c) => (
+          <Line2 key={c.id} left={c.head} right={(c.diff > 0 ? "▲ " : "▼ ") + fmt(Math.abs(c.diff))} color={c.diff > 0 ? COLOR.red : COLOR.green} />
+        ))}
+      </Info>
+      <Info title="Top 5 Expense" sub="Selected month">
+        {top.length === 0 && <Empty text="Ekhono kono khoroch nei." />}
+        {top.map((r) => <Line2 key={r.id} left={r.head} right={fmt(r.actual)} />)}
+        {over.length > 0 && <p className="text-xs pt-1" style={{ color: COLOR.red }}>Budget par: {over.map((r) => r.head).join(", ")}</p>}
+      </Info>
+      <Card className="p-4 lg:col-span-2">
+        <SectionTitle sub="Protimash er net position (aj theke joma hobe)">Net Worth Trend</SectionTitle>
+        <div style={{ width: "100%", height: 220 }}>
+          <ResponsiveContainer>
+            <LineChart data={trend}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#26332e" />
+              <XAxis dataKey="month" stroke="#7d8f86" fontSize={11} />
+              <YAxis stroke="#7d8f86" fontSize={11} />
+              <Tooltip contentStyle={{ background: "#161f1c", border: "1px solid #26332e", fontSize: 12 }} formatter={(v) => fmt(v)} />
+              <Line type="monotone" dataKey="Net" stroke="#c9a227" strokeWidth={2} dot={{ r: 3 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
 /*  Summary Tab                                                            */
 /* ---------------------------------------------------------------------- */
 const PIE_COLORS = ["#c9a227", "#7fae72", "#4f9a94", "#c0392b", "#8a6fb0", "#d4832f", "#5b7fc9", "#a3785a", "#6b8f4f", "#b0507f"];
@@ -937,16 +1088,12 @@ function SummaryTab({ state, year, month }) {
   const netPosition = totalAssets - totalLiabilities;
   const posStatus = netPositionStatus(totalAssets, totalLiabilities);
 
-  const cyc = state.handCostCycles[key];
-  const cycTotalActual = cyc ? cycleDates(key).reduce((s, d) => s + (cyc.daily[d] ? num(cyc.daily[d].officeActual) + num(cyc.daily[d].handActual) : 0), 0) : 0;
-  const expenseAdj = monthData.expense.map((r) => r.head === "Hand Cost" && cyc ? { ...r, actual: cycTotalActual } : r);
+  const expenseAdj = expenseRows(state, key);
 
   const totalIncome = monthData.income.reduce((s, r) => s + num(r.actual), 0);
   const totalExpense = expenseAdj.reduce((s, r) => s + num(r.actual), 0);
-  const totalBudget = monthData.income.reduce((s, r) => s + num(r.budget), 0) + monthData.expense.reduce((s, r) => s + num(r.budget), 0);
-  const totalActualAll = totalIncome + totalExpense;
   const surplus = totalIncome - totalExpense;
-  const remainingBudget = monthData.expense.reduce((s, r) => s + (num(r.budget) - num(r.actual)), 0);
+  const remainingBudget = expenseAdj.reduce((s, r) => s + (num(r.budget) - num(r.actual)), 0);
   const expBudgetTotal = monthData.expense.reduce((s, r) => s + num(r.budget), 0);
   const remStatus = usageStatus(expBudgetTotal, totalExpense);
 
@@ -954,7 +1101,7 @@ function SummaryTab({ state, year, month }) {
     const k = monthKey(year, i + 1);
     const md = state.months[k];
     const inc = md ? md.income.reduce((s, r) => s + num(r.actual), 0) : 0;
-    const exp = md ? md.expense.reduce((s, r) => s + num(r.actual), 0) : 0;
+    const exp = sumOf(expenseRows(state, k), "actual");
     return { month: MONTH_NAMES[i].slice(0, 3), Income: inc, Expense: exp };
   });
 
@@ -977,10 +1124,11 @@ function SummaryTab({ state, year, month }) {
         <StatCard label={`Income · ${MONTH_NAMES[month-1].slice(0,3)} ${year}`} value={totalIncome} tone="good" />
         <StatCard label={`Expense · ${MONTH_NAMES[month-1].slice(0,3)} ${year}`} value={totalExpense} tone="bad" />
         <StatCard label="Surplus / Deficit" value={surplus} tone={surplus >= 0 ? "good" : "bad"} />
-        <StatCard label="Total Budget" value={totalBudget} />
-        <StatCard label="Total Actual Spending" value={totalActualAll} />
+        <StatCard label="Expense Budget" value={expBudgetTotal} />
         <StatCard label="Remaining Budget" value={remainingBudget} tone={remainingBudget >= 0 ? "good" : "bad"} statusColor={remStatus.color} statusLabel={remStatus.label} />
       </div>
+
+      <Insights state={state} monthK={key} income={totalIncome} expense={totalExpense} rows={expenseAdj} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card className="p-4">
@@ -1095,7 +1243,7 @@ function exportExcel(state, tab, year, month, cycleKey) {
     const key = monthKey(year, month);
     const data = state.months[key] || emptyMonth();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.income.map(({head,budget,actual,notes}) => ({ Head: head, Budget: budget, Actual: actual, Difference: num(actual)-num(budget), Notes: notes }))), "Income");
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.expense.map(({head,budget,actual,notes}) => ({ Head: head, Budget: budget, Actual: actual, Remaining: num(budget)-num(actual), Notes: notes }))), "Expense");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expenseRows(state, key).map(({head,budget,actual,notes}) => ({ Head: head, Budget: budget, Actual: actual, Remaining: num(budget)-num(actual), Notes: notes }))), "Expense");
     XLSX.writeFile(wb, `Monthly_Budget_${MONTH_NAMES[month-1]}_${year}.xlsx`);
   } else if (tab === "handcost") {
     const dates = cycleDates(cycleKey);
@@ -1189,17 +1337,48 @@ function App() {
     return d >= 24 ? monthKey(y, m) : monthKey(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1);
   });
   const saveTimer = useRef(null);
+  const loadFailed = useRef(false);
+  const fileRef = useRef(null);
+
+  const hydrate = (parsed) => ({ ...defaultState(), ...parsed, liabilities: { ...defaultState().liabilities, ...(parsed.liabilities || {}) } });
+
+  const backup = () => {
+    const blob = new Blob([JSON.stringify(state)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `finance-backup-${todayISO()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const restore = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const p = JSON.parse(await file.text());
+      if (!Array.isArray(p.assets) || !p.liabilities || !p.months) throw new Error("bad file");
+      if (!window.confirm("Ekhonkar data muche backup file er data bosbe. Nishchit?")) return;
+      await storage.set("before-restore", JSON.stringify(state));
+      loadFailed.current = false;
+      setState(hydrate(p));
+    } catch (err) {
+      window.alert("Eta thik backup file na. Kichu bodlano hoyni.");
+    }
+  };
 
   useEffect(() => {
     (async () => {
       try {
         const res = await storage.get("finance-app-data");
         if (res && res.value) {
-          const parsed = JSON.parse(res.value);
-          setState({ ...defaultState(), ...parsed, liabilities: { ...defaultState().liabilities, ...(parsed.liabilities || {}) } });
+          if (!(await storage.get("before-update"))) await storage.set("before-update", res.value);
+          setState(hydrate(JSON.parse(res.value)));
         }
       } catch (e) {
-        // no existing data yet
+        // never overwrite data that could not be read
+        loadFailed.current = true;
+        window.alert("Save kora data porte parini. Data rekhe deya hoyeche, notun kichu save hobe na.");
       } finally {
         setLoaded(true);
       }
@@ -1207,7 +1386,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || loadFailed.current) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       try {
@@ -1216,6 +1395,20 @@ function App() {
     }, 500);
     return () => clearTimeout(saveTimer.current);
   }, [state, loaded]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const assets = sumOf(state.assets, "amount");
+    const l = state.liabilities;
+    const debt = sumOf(l.borrowings, "amount") + sumOf(l.cards, "outstanding") + sumOf(l.loans, "outstanding") + sumOf(l.custom || [], "amount");
+    if (!assets && !debt) return;
+    const k = todayISO().slice(0, 7);
+    if (state.netWorth?.[k] !== assets - debt) setState((s) => ({ ...s, netWorth: { ...s.netWorth, [k]: assets - debt } }));
+  }, [state, loaded]);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  }, []);
 
   const activeMeta = TABS.find((t) => t.id === tab);
 
@@ -1255,7 +1448,10 @@ function App() {
               </p>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
+            <GhostBtn onClick={backup}>Backup</GhostBtn>
+            <GhostBtn onClick={() => fileRef.current.click()}>Restore</GhostBtn>
+            <input ref={fileRef} type="file" accept=".json,application/json" onChange={restore} className="hidden" />
             <GhostBtn onClick={() => exportExcel(state, tab, year, month, cycleKey)}><Download size={14} /> Excel</GhostBtn>
             <GhostBtn onClick={() => window.print()}><Printer size={14} /> PDF</GhostBtn>
           </div>
