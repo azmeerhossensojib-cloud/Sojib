@@ -180,6 +180,19 @@ function expenseRows(state, key) {
   }, 0);
   return data.expense.map((r) => (r.head === "Hand Cost" ? { ...r, actual: total } : r));
 }
+/* Month closing: a month closes on the 23rd. From the 24th, balances belong to the next month */
+const CLOSING_DAY = 23;
+function openBalanceKey() {
+  const t = todayISO();
+  const k = t.slice(0, 7);
+  return Number(t.slice(8, 10)) > CLOSING_DAY ? shiftKey(k, 1) : k;
+}
+/* Saved balance of a month, or the last one saved before it (carried forward) */
+function closingFor(state, key) {
+  const saved = state.snapshots || {};
+  const from = Object.keys(saved).filter((k) => k <= key).sort().pop();
+  return from ? { ...saved[from], from } : null;
+}
 const sumOf = (rows, field) => rows.reduce((t, r) => t + num(r[field]), 0);
 function shiftKey(key, by) {
   const [y, m] = key.split("-").map(Number);
@@ -1112,7 +1125,7 @@ function Insights({ state, monthK, income, expense, rows }) {
 /* ---------------------------------------------------------------------- */
 const PIE_COLORS = ["#c9a227", "#7fae72", "#4f9a94", "#c0392b", "#8a6fb0", "#d4832f", "#5b7fc9", "#a3785a", "#6b8f4f", "#b0507f"];
 
-function SummaryTab({ state, year, month }) {
+function SummaryTab({ state, setState, year, month }) {
   const key = monthKey(year, month);
   const monthData = state.months[key] || emptyMonth();
   const totalAssets = state.assets.reduce((s, a) => s + num(a.amount), 0);
@@ -1122,7 +1135,42 @@ function SummaryTab({ state, year, month }) {
     state.liabilities.loans.reduce((s, r) => s + num(r.outstanding), 0) +
     (state.liabilities.custom || []).reduce((s, r) => s + num(r.amount), 0);
   const netPosition = totalAssets - totalLiabilities;
-  const posStatus = netPositionStatus(totalAssets, totalLiabilities);
+
+  /* A finished month shows the figures saved during that month, not today's */
+  const isPast = key < openBalanceKey();
+  const snap = isPast ? closingFor(state, key) : null;
+  const carried = snap && snap.from !== key;
+  const shownAssets = snap ? snap.assets : totalAssets;
+  const shownDebt = snap ? snap.debt : totalLiabilities;
+  const shownNet = shownAssets - shownDebt;
+  const posStatus = netPositionStatus(shownAssets, shownDebt);
+  const when = !isPast ? "" : snap ? ` · closing ${CLOSING_DAY} ${MONTH_NAMES[month - 1].slice(0, 3)}` : " · today";
+
+  const history = Array.from({ length: 12 }, (_, i) => monthKey(year, i + 1))
+    .filter((k) => state.months[k] || state.handCostCycles[k] || state.snapshots?.[k] || state.netWorth?.[k] !== undefined)
+    .map((k) => {
+      const inc = sumOf((state.months[k] || emptyMonth()).income, "actual");
+      const exp = sumOf(expenseRows(state, k), "actual");
+      const c = closingFor(state, k);
+      const o = closingFor(state, shiftKey(k, -1));
+      return { k, name: MONTH_NAMES[Number(k.slice(5)) - 1], inc, exp, bal: c, open: o, running: k >= openBalanceKey() };
+    });
+
+  const setMonthEnd = () => {
+    const label = `${MONTH_NAMES[month - 1]} ${year}`;
+    const ask = (what, current) => {
+      const v = window.prompt(`${what} at the end of ${label} (TK)`, current ?? "");
+      if (v === null || v.trim() === "") return null;
+      const n = Number(v.replace(/,/g, ""));
+      if (!Number.isFinite(n)) { window.alert("Please enter numbers only. Nothing was saved."); return null; }
+      return n;
+    };
+    const assets = ask("Total assets", snap?.assets);
+    if (assets === null) return;
+    const debt = ask("Total liabilities", snap?.debt);
+    if (debt === null) return;
+    setState((s) => ({ ...s, snapshots: { ...s.snapshots, [key]: { assets, debt } }, netWorth: { ...s.netWorth, [key]: assets - debt } }));
+  };
 
   const expenseAdj = expenseRows(state, key);
 
@@ -1154,15 +1202,42 @@ function SummaryTab({ state, year, month }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <StatCard label="Total Assets" value={totalAssets} tone="good" />
-        <StatCard label="Total Liabilities" value={totalLiabilities} tone="bad" />
-        <StatCard label="Net Position" value={netPosition} tone={netPosition >= 0 ? "good" : "bad"} statusColor={posStatus.color} statusLabel={posStatus.label} />
+        <StatCard label={"Total Assets" + when} value={shownAssets} tone="good" />
+        <StatCard label={"Total Liabilities" + when} value={shownDebt} tone="bad" />
+        <StatCard label={"Net Position" + when} value={shownNet} tone={shownNet >= 0 ? "good" : "bad"} statusColor={posStatus.color} statusLabel={posStatus.label} />
         <StatCard label={`Income · ${MONTH_NAMES[month-1].slice(0,3)} ${year}`} value={totalIncome} tone="good" />
         <StatCard label={`Expense · ${MONTH_NAMES[month-1].slice(0,3)} ${year}`} value={totalExpense} tone="bad" />
         <StatCard label="Surplus / Deficit" value={surplus} tone={surplus >= 0 ? "good" : "bad"} />
         <StatCard label="Expense Budget" value={expBudgetTotal} />
         <StatCard label="Remaining Budget" value={remainingBudget} tone={remainingBudget >= 0 ? "good" : "bad"} statusColor={remStatus.color} statusLabel={remStatus.label} />
       </div>
+
+      {isPast && !snap && <p className="text-xs text-[#7d8f86]">No month-end balance was saved for this month, so assets and liabilities show today's figures.</p>}
+      {carried && <p className="text-xs text-[#7d8f86]">Carried forward from {MONTH_NAMES[Number(snap.from.slice(5)) - 1]} {snap.from.slice(0, 4)}. You can edit it below.</p>}
+      {isPast && <GhostBtn onClick={setMonthEnd}>{snap && !carried ? "Edit" : "Enter"} {MONTH_NAMES[month - 1]} closing balance</GhostBtn>}
+
+      <Card className="p-4">
+        <SectionTitle sub={`How each month of ${year} ended`}>Month by Month</SectionTitle>
+        {history.length === 0 && <p className="text-xs text-[#7d8f86]">No data for {year} yet.</p>}
+        {history.map((h) => (
+          <div key={h.k} className="py-2 border-b border-[#1c2622] text-sm">
+            <p className="text-[#c9a227] font-medium">{h.name}{h.running ? " (not closed)" : ""}</p>
+            <div className="grid grid-cols-2 gap-x-3 text-[#c8d3ce]">
+              <span>Income: {fmt(h.inc)}</span>
+              <span>Expense: {fmt(h.exp)}</span>
+              <span style={{ color: h.inc - h.exp < 0 ? COLOR.red : "#7fae72" }}>Left over: {fmt(h.inc - h.exp)}</span>
+              <span>Opening net (B/F): {h.open ? fmt(h.open.assets - h.open.debt) : "Not saved"}</span>
+              <span>{h.running ? "Net so far" : "Closing net"}: {h.bal ? fmt(h.bal.assets - h.bal.debt) : "Not saved"}</span>
+              {h.bal && h.open && (() => {
+                const d = (h.bal.assets - h.bal.debt) - (h.open.assets - h.open.debt);
+                return <span className="col-span-2 font-medium" style={{ color: d < 0 ? COLOR.red : "#7fae72" }}>Net change: {d < 0 ? "− " : "+ "}{fmt(Math.abs(d))}</span>;
+              })()}
+              <span>Assets: {h.bal ? fmt(h.bal.assets) : "Not saved"}</span>
+              <span>Liabilities: {h.bal ? fmt(h.bal.debt) : "Not saved"}</span>
+            </div>
+          </div>
+        ))}
+      </Card>
 
       <Insights state={state} monthK={key} income={totalIncome} expense={totalExpense} rows={expenseAdj} />
 
@@ -1188,12 +1263,17 @@ function SummaryTab({ state, year, month }) {
           <SectionTitle sub={`Surplus / deficit trend — ${year}`}>Monthly Surplus / Deficit</SectionTitle>
           <div style={{ width: "100%", height: 260 }}>
             <ResponsiveContainer>
-              <LineChart data={trend.map((t) => ({ month: t.month, Net: t.Income - t.Expense }))}>
+              <LineChart data={trend.map((t) => ({ month: t.month, Net: t.Income - t.Expense }))} margin={{ top: 20, right: 20, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#26332e" />
                 <XAxis dataKey="month" stroke="#7d8f86" fontSize={11} />
                 <YAxis stroke="#7d8f86" fontSize={11} />
                 <Tooltip contentStyle={{ background: "#161f1c", border: "1px solid #26332e", fontSize: 12 }} />
-                <Line type="monotone" dataKey="Net" stroke="#c9a227" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="Net" stroke="#c9a227" strokeWidth={2} dot={{ r: 3 }}
+                  label={({ x, y, value, index }) => {
+                    if (!value) return <g key={index} />;
+                    const short = Math.abs(value) >= 1000 ? +(value / 1000).toFixed(1) + "k" : Math.round(value);
+                    return <text key={index} x={x} y={value < 0 ? y + 16 : y - 8} textAnchor="middle" fontSize={10} fill={value < 0 ? "#e0685c" : "#e9e4d8"}>{short}</text>;
+                  }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -1438,8 +1518,11 @@ function App() {
     const l = state.liabilities;
     const debt = sumOf(l.borrowings, "amount") + sumOf(l.cards, "outstanding") + sumOf(l.loans, "outstanding") + sumOf(l.custom || [], "amount");
     if (!assets && !debt) return;
-    const k = todayISO().slice(0, 7);
-    if (state.netWorth?.[k] !== assets - debt) setState((s) => ({ ...s, netWorth: { ...s.netWorth, [k]: assets - debt } }));
+    const k = openBalanceKey();
+    const old = state.snapshots?.[k];
+    if (old?.assets !== assets || old?.debt !== debt || state.netWorth?.[k] !== assets - debt) {
+      setState((s) => ({ ...s, netWorth: { ...s.netWorth, [k]: assets - debt }, snapshots: { ...s.snapshots, [k]: { assets, debt } } }));
+    }
   }, [state, loaded]);
 
   useEffect(() => {
@@ -1512,7 +1595,7 @@ function App() {
                     <Select value={month} onChange={(e) => setMonth(Number(e.target.value))} options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))} />
                   </div>
                 </div>
-                <SummaryTab state={state} year={year} month={month} />
+                <SummaryTab state={state} setState={setState} year={year} month={month} />
               </div>
             )}
             {tab === "visit" && <VisitBillTab state={state} setState={setState} />}
