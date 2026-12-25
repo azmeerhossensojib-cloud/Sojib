@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-<!-- Tailwind (CDN / JIT — supports the arbitrary-value classes used below, e.g. bg-[#f3f6fb]) -->
+<!-- Tailwind (CDN / JIT — supports the arbitrary-value classes used below, e.g. bg-[var(--bg)]) -->
 <script src="https://cdn.tailwindcss.com"></script>
 
 <!-- Import map: lets the browser resolve bare "react", "recharts", etc. imports below -->
@@ -39,10 +39,14 @@
 <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
 <style>
+  :root { --bg:#f3f6fb;--card:#ffffff;--line:#d5deec;--line2:#e6ecf5;--hover:#f5f8fd;--hover2:#e8eefb;--text:#172033;--text2:#334155;--text3:#475569;--muted:#5b6b84;--title:#1e3a8a;--side1:#fbfcff;--side2:#f4f6fd;--sideline:#e2e8f0;--sidetext:#1e293b;--sidehover:#f1f5fb;--chip:#eef1f6;--sidemuted:#64748b;--activebg:#e7eafd;--activetext:#312e81;--activeline:#c7d2fe; color-scheme: light; }
+  html.dark { --bg:#0d1424;--card:#162036;--line:#2b3a59;--line2:#22304b;--hover:#1c2842;--hover2:#233254;--text:#eef2fb;--text2:#cbd5e8;--text3:#b4c0d8;--muted:#93a1bd;--title:#93b4ff;--side1:#121b30;--side2:#0f172a;--sideline:#2b3a59;--sidetext:#e8eefc;--sidehover:#1c2842;--chip:#22304b;--sidemuted:#93a1bd;--activebg:#24345c;--activetext:#dbe6ff;--activeline:#3b5288; color-scheme: dark; }
+  html.dark .text-\[\#1d4ed8\] { color: #8fb0ff; }
+  body { background: var(--bg); }
   html, body, #root { height: 100%; }
   body { margin: 0; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-thumb { background: #d5deec; border-radius: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
   ::-webkit-scrollbar-track { background: transparent; }
   @media print {
     .no-print { display: none !important; }
@@ -55,6 +59,7 @@
 </style>
 </head>
 <body>
+<script>try { if (localStorage.getItem("finance-app:theme") === "dark") document.documentElement.classList.add("dark"); } catch (e) {}</script>
 <div id="root"></div>
 
 <script type="text/babel" data-type="module" data-presets="react">
@@ -122,7 +127,7 @@ const monthKey = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
 const localISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const todayISO = () => localISO(new Date());
 
-const COLOR = { green: "#059669", yellow: "#b45309", red: "#c0392b", neutral: "#5b6b84", gold: "#1d4ed8" };
+const COLOR = { green: "#059669", yellow: "#b45309", red: "#c0392b", neutral: "var(--muted)", gold: "#1d4ed8" };
 
 const DEFAULT_ASSETS = ["Gold","Eid ul Adha Fund","Bkash","Cash","Receivables","DPS","FDR","Sanchaypatra","Tangible Assets"];
 const DEFAULT_INCOME = ["Salary","Incentives"];
@@ -146,7 +151,15 @@ function defaultState() {
     months: {},
     handCostCycles: {},
     visitBills: [],
+    closingRule: 2,
   };
+}
+
+/* Balances saved under the earlier naming move back one month, once */
+function upgradeClosing(data) {
+  if (data.closingRule === 2) return data;
+  const back = (saved) => Object.fromEntries(Object.entries(saved || {}).map(([k, v]) => [shiftKey(k, -1), v]));
+  return { ...data, snapshots: back(data.snapshots), netWorth: back(data.netWorth), closingRule: 2 };
 }
 
 /* Hand Cost cycle: 24th of `cycleKey` month -> 23rd of the next month */
@@ -182,12 +195,12 @@ function expenseRows(state, key) {
   }, 0);
   return data.expense.map((r) => (r.head === "Hand Cost" ? { ...r, actual: total } : r));
 }
-/* Month closing: a month closes on the 23rd. From the 24th, balances belong to the next month */
+/* Month M runs from 24 M to 23 M+1 (M's salary pays for it), and closes on that 23rd */
 const CLOSING_DAY = 23;
 function openBalanceKey() {
   const t = todayISO();
   const k = t.slice(0, 7);
-  return Number(t.slice(8, 10)) > CLOSING_DAY ? shiftKey(k, 1) : k;
+  return Number(t.slice(8, 10)) > CLOSING_DAY ? k : shiftKey(k, -1);
 }
 /* Saved balance of a month, or the last one saved before it (carried forward) */
 function closingFor(state, key) {
@@ -227,7 +240,7 @@ function netPositionStatus(assets, liabilities) {
 /* ---------------------------------------------------------------------- */
 function Card({ children, className = "" }) {
   return (
-    <div className={`rounded-2xl border border-[#d5deec] bg-[#ffffff] shadow-[0_1px_0_rgba(255,255,255,0.02)] transition-shadow duration-200 hover:shadow-[0_4px_24px_-8px_rgba(30,58,138,0.25)] ${className}`}>
+    <div className={`rounded-2xl border border-[var(--line)] bg-[var(--card)] shadow-[0_1px_0_rgba(255,255,255,0.02)] transition-shadow duration-200 hover:shadow-[0_4px_24px_-8px_rgba(30,58,138,0.25)] ${className}`}>
       {children}
     </div>
   );
@@ -264,7 +277,7 @@ function IconBtn({ onClick, children, title, danger }) {
       className={`p-1.5 rounded-md border transition-colors shrink-0 ${
         danger
           ? "border-[#fecaca] text-[#c0392b] hover:bg-[#fef2f2]"
-          : "border-[#d5deec] text-[#475569] hover:bg-[#e8eefb]"
+          : "border-[var(--line)] text-[var(--text3)] hover:bg-[var(--hover2)]"
       }`}
     >
       {children}
@@ -276,7 +289,7 @@ function PrimaryBtn({ onClick, children, className = "" }) {
   return (
     <button
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1d4ed8] text-[#ffffff] text-sm font-medium hover:bg-[#1e40af] active:scale-95 transition-all duration-150 shadow-[0_1px_0_rgba(0,0,0,0.2)] ${className}`}
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1d4ed8] text-white text-sm font-medium hover:bg-[#1e40af] active:scale-95 transition-all duration-150 shadow-[0_1px_0_rgba(0,0,0,0.2)] ${className}`}
     >
       {children}
     </button>
@@ -287,7 +300,7 @@ function GhostBtn({ onClick, children, className = "" }) {
   return (
     <button
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#d5deec] text-[#334155] text-sm hover:bg-[#e8eefb] hover:border-[#94a3b8] active:scale-95 transition-all duration-150 ${className}`}
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line)] text-[var(--text2)] text-sm hover:bg-[var(--hover2)] hover:border-[#94a3b8] active:scale-95 transition-all duration-150 ${className}`}
     >
       {children}
     </button>
@@ -354,7 +367,7 @@ function Select({ value, onChange, options, className = "" }) {
     <select
       value={value}
       onChange={onChange}
-      className={`bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm text-[#172033] focus:outline-none focus:border-[#1d4ed8] ${className}`}
+      className={`bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] ${className}`}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
@@ -366,11 +379,11 @@ function Select({ value, onChange, options, className = "" }) {
 function SectionTitle({ children, sub }) {
   return (
     <div className="mb-3">
-      <h2 className="font-serif text-xl text-[#1e3a8a] tracking-tight inline-block relative pb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
+      <h2 className="font-serif text-xl text-[var(--title)] tracking-tight inline-block relative pb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
         {children}
         <span className="absolute left-0 -bottom-0.5 h-[2px] w-8 rounded-full" style={{ background: "linear-gradient(90deg, #1d4ed8, transparent)" }} />
       </h2>
-      {sub && <p className="text-xs text-[#5b6b84] mt-1.5">{sub}</p>}
+      {sub && <p className="text-xs text-[var(--muted)] mt-1.5">{sub}</p>}
     </div>
   );
 }
@@ -386,7 +399,7 @@ function EditableTable({ columns, rows, onChange, onAdd, onDelete, addLabel = "A
     <div className="overflow-x-auto -mx-1 px-1">
       <table className="w-full text-sm border-collapse" style={{ minWidth: Math.max(560, columns.length * 150) }}>
         <thead>
-          <tr className="text-left text-[11px] uppercase tracking-wider text-[#5b6b84] border-b border-[#d5deec]">
+          <tr className="text-left text-[11px] uppercase tracking-wider text-[var(--muted)] border-b border-[var(--line)]">
             {columns.map((c) => (
               <th key={c.key} className="py-2 pr-3 font-medium align-bottom" style={{ minWidth: c.minWidth || 130 }}>{c.label}</th>
             ))}
@@ -397,25 +410,25 @@ function EditableTable({ columns, rows, onChange, onAdd, onDelete, addLabel = "A
           {rows.map((row) => {
             const status = statusFn ? statusFn(row) : null;
             return (
-            <tr key={row.id} className="border-b border-[#e6ecf5] hover:bg-[#f5f8fd]" style={status ? { borderLeft: `3px solid ${status.color}` } : {}}>
+            <tr key={row.id} className="border-b border-[var(--line2)] hover:bg-[var(--hover)]" style={status ? { borderLeft: `3px solid ${status.color}` } : {}}>
               {columns.map((c) => {
                 const ro = typeof readOnlyKeys[row.id] !== "undefined" && readOnlyKeys[row.id].includes(c.key);
                 return (
                   <td key={c.key} className="py-2 pr-3 align-top" style={{ minWidth: c.minWidth || 130 }}>
                     {ro ? (
-                      <span className="font-mono text-[#1d4ed8] text-sm px-1 whitespace-normal break-words">{fmt(row[c.key])} <span className="text-[10px] text-[#5b6b84]">(synced)</span></span>
+                      <span className="font-mono text-[#1d4ed8] text-sm px-1 whitespace-normal break-words">{fmt(row[c.key])} <span className="text-[10px] text-[var(--muted)]">(synced)</span></span>
                     ) : c.type === "number" ? (
                       <MoneyInput
                         value={row[c.key]}
                         onChange={(v) => update(row.id, c.key, v)}
-                        className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm font-mono text-[#172033] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[110px] transition-colors"
+                        className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-mono text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[110px] transition-colors"
                       />
                     ) : c.type === "date" ? (
                       <input
                         type="date"
                         value={row[c.key] || ""}
                         onChange={(e) => update(row.id, c.key, e.target.value)}
-                        className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm text-[#172033] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[140px]"
+                        className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[140px]"
                       />
                     ) : c.type === "computed" ? (
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -433,7 +446,7 @@ function EditableTable({ columns, rows, onChange, onAdd, onDelete, addLabel = "A
                         rows={1}
                         value={row[c.key]}
                         onChange={(e) => update(row.id, c.key, e.target.value)}
-                        className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm text-[#172033] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[130px] resize-y leading-snug"
+                        className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[130px] resize-y leading-snug"
                       />
                     )}
                   </td>
@@ -445,7 +458,7 @@ function EditableTable({ columns, rows, onChange, onAdd, onDelete, addLabel = "A
             </tr>
           );})}
           {totals && (
-            <tr className="border-t-2 border-[#d5deec] font-mono text-sm">
+            <tr className="border-t-2 border-[var(--line)] font-mono text-sm">
               {columns.map((c, i) => (
                 <td key={c.key} className="py-2.5 pr-3 text-[#1d4ed8] font-semibold">
                   {i === 0 ? "Total" : totals[c.key] !== undefined ? fmt(totals[c.key]) : ""}
@@ -473,42 +486,42 @@ function LiabilitiesOverview({ borrowTotal, cardTotal, loanTotal, custom, setCus
     <div className="overflow-x-auto -mx-1 px-1">
       <table className="w-full text-sm border-collapse" style={{ minWidth: 480 }}>
         <thead>
-          <tr className="text-left text-[11px] uppercase tracking-wider text-[#5b6b84] border-b border-[#d5deec]">
+          <tr className="text-left text-[11px] uppercase tracking-wider text-[var(--muted)] border-b border-[var(--line)]">
             <th className="py-2 pr-3 font-medium" style={{ minWidth: 220 }}>Liability Head</th>
             <th className="py-2 pr-3 font-medium" style={{ minWidth: 160 }}>Amount</th>
             <th className="py-2 w-9"></th>
           </tr>
         </thead>
         <tbody>
-          <tr className="border-b border-[#e6ecf5]">
+          <tr className="border-b border-[var(--line2)]">
             <td className="py-2 pr-3">Hand Borrowings</td>
-            <td className="py-2 pr-3 font-mono text-[#1d4ed8]">{fmt(borrowTotal)} <span className="text-[10px] text-[#5b6b84]">(synced below)</span></td>
+            <td className="py-2 pr-3 font-mono text-[#1d4ed8]">{fmt(borrowTotal)} <span className="text-[10px] text-[var(--muted)]">(synced below)</span></td>
             <td></td>
           </tr>
-          <tr className="border-b border-[#e6ecf5]">
+          <tr className="border-b border-[var(--line2)]">
             <td className="py-2 pr-3">Card Bill</td>
-            <td className="py-2 pr-3 font-mono text-[#1d4ed8]">{fmt(cardTotal)} <span className="text-[10px] text-[#5b6b84]">(synced below)</span></td>
+            <td className="py-2 pr-3 font-mono text-[#1d4ed8]">{fmt(cardTotal)} <span className="text-[10px] text-[var(--muted)]">(synced below)</span></td>
             <td></td>
           </tr>
-          <tr className="border-b border-[#e6ecf5]">
+          <tr className="border-b border-[var(--line2)]">
             <td className="py-2 pr-3">Bank Loan</td>
-            <td className="py-2 pr-3 font-mono text-[#1d4ed8]">{fmt(loanTotal)} <span className="text-[10px] text-[#5b6b84]">(synced below)</span></td>
+            <td className="py-2 pr-3 font-mono text-[#1d4ed8]">{fmt(loanTotal)} <span className="text-[10px] text-[var(--muted)]">(synced below)</span></td>
             <td></td>
           </tr>
           {custom.map((row) => (
-            <tr key={row.id} className="border-b border-[#e6ecf5] hover:bg-[#f5f8fd]">
+            <tr key={row.id} className="border-b border-[var(--line2)] hover:bg-[var(--hover)]">
               <td className="py-2 pr-3">
                 <textarea rows={1} value={row.name} onChange={(e) => setCustom(custom.map((r) => r.id === row.id ? { ...r, name: e.target.value } : r))}
-                  className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm text-[#172033] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[180px] resize-y" />
+                  className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[180px] resize-y" />
               </td>
               <td className="py-2 pr-3">
                 <MoneyInput value={row.amount} onChange={(v) => setCustom(custom.map((r) => r.id === row.id ? { ...r, amount: v } : r))}
-                  className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm font-mono text-[#172033] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[110px] transition-colors" />
+                  className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-mono text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[110px] transition-colors" />
               </td>
               <td className="py-2"><IconBtn danger title="Delete" onClick={() => setCustom(custom.filter((r) => r.id !== row.id))}><Trash2 size={14} /></IconBtn></td>
             </tr>
           ))}
-          <tr className="border-t-2 border-[#d5deec] font-mono text-sm">
+          <tr className="border-t-2 border-[var(--line)] font-mono text-sm">
             <td className="py-2.5 pr-3 text-[#1d4ed8] font-semibold">Total Liabilities</td>
             <td className="py-2.5 pr-3 text-[#1d4ed8] font-semibold">{fmt(totalLiabilities)}</td>
             <td></td>
@@ -696,14 +709,14 @@ function MonthlyBudgetTab({ state, setState, year, month, setYear, setMonth }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <label className="block text-[11px] uppercase tracking-wider text-[#5b6b84] mb-1">Year</label>
+          <label className="block text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Year</label>
           <Select value={year} onChange={(e) => setYear(Number(e.target.value))} options={years.map((y) => ({ value: y, label: y }))} />
         </div>
         <div>
-          <label className="block text-[11px] uppercase tracking-wider text-[#5b6b84] mb-1">Month</label>
+          <label className="block text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Month</label>
           <Select value={month} onChange={(e) => setMonth(Number(e.target.value))} options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))} />
         </div>
-        <span className="text-xs text-[#5b6b84] pb-2">Editing sheet: <span className="text-[#1d4ed8] font-mono">{MONTH_NAMES[month - 1]} {year}</span></span>
+        <span className="text-xs text-[var(--muted)] pb-2">Editing sheet: <span className="text-[#1d4ed8] font-mono">{MONTH_NAMES[month - 1]} {year}</span></span>
         <GhostBtn onClick={copyLastMonth}>Copy last month budget</GhostBtn>
       </div>
 
@@ -753,13 +766,13 @@ function MonthlyBudgetTab({ state, setState, year, month, setYear, setMonth }) {
           totals={{ budget: totalExpenseBudget, actual: totalExpenseActual }}
           readOnlyKeys={readOnly}
         />
-        <div className="flex items-center gap-4 mt-3 text-[11px] text-[#5b6b84]">
+        <div className="flex items-center gap-4 mt-3 text-[11px] text-[var(--muted)]">
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.green }}></span> Below 50% used</span>
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.yellow }}></span> 50–84% used</span>
           <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: COLOR.red }}></span> 85%+ or exceeded</span>
         </div>
         {cycleTotalsForMonth !== null && (
-          <p className="text-[11px] text-[#5b6b84] mt-2">Hand Cost actual is synced automatically from the Hand Cost Budget tab for this month's cycle.</p>
+          <p className="text-[11px] text-[var(--muted)] mt-2">Hand Cost actual is synced automatically from the Hand Cost Budget tab for this month's cycle.</p>
         )}
       </Card>
     </div>
@@ -814,14 +827,14 @@ function HandCostTab({ state, setState, cycleKey, setCycleKey }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <label className="block text-[11px] uppercase tracking-wider text-[#5b6b84] mb-1">Cycle start year</label>
+          <label className="block text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Cycle start year</label>
           <Select value={cy} onChange={(e) => setCycleKey(monthKey(Number(e.target.value), cm))} options={years.map((y) => ({ value: y, label: y }))} />
         </div>
         <div>
-          <label className="block text-[11px] uppercase tracking-wider text-[#5b6b84] mb-1">Cycle start month (24th)</label>
+          <label className="block text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Cycle start month (24th)</label>
           <Select value={cm} onChange={(e) => setCycleKey(monthKey(cy, Number(e.target.value)))} options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))} />
         </div>
-        <span className="text-xs text-[#5b6b84] pb-2">Cycle: <span className="text-[#1d4ed8] font-mono">{cycleLabel(cycleKey)}</span></span>
+        <span className="text-xs text-[var(--muted)] pb-2">Cycle: <span className="text-[#1d4ed8] font-mono">{cycleLabel(cycleKey)}</span></span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -839,9 +852,9 @@ function HandCostTab({ state, setState, cycleKey, setCycleKey }) {
       <Card className="p-4">
         <SectionTitle sub="24th → 23rd cycle · daily office &amp; hand cost, colored by usage">Daily Hand Cost</SectionTitle>
         <div className="overflow-auto -mx-1 px-1 max-h-[70vh] rounded-lg">
-          <table className="w-full text-sm border-collapse" style={{ minWidth: 780 }}>
+          <table className="w-full text-sm border-collapse" style={{ minWidth: 980 }}>
             <thead className="sticky top-0 z-[1]">
-              <tr className="text-left text-[11px] uppercase tracking-wider text-[#5b6b84] border-b border-[#d5deec] bg-[#ffffff]">
+              <tr className="text-left text-[11px] uppercase tracking-wider text-[var(--muted)] border-b border-[var(--line)] bg-[var(--card)]">
                 <th className="py-2 pr-3" style={{ minWidth: 130 }}>Date</th>
                 <th className="py-2 pr-3" style={{ minWidth: 130 }}>Office Budget</th>
                 <th className="py-2 pr-3" style={{ minWidth: 130 }}>Hand Budget</th>
@@ -849,6 +862,7 @@ function HandCostTab({ state, setState, cycleKey, setCycleKey }) {
                 <th className="py-2 pr-3" style={{ minWidth: 130 }}>Hand Actual</th>
                 <th className="py-2 pr-3" style={{ minWidth: 150 }}>Remaining</th>
                 <th className="py-2 pr-3" style={{ minWidth: 160 }}>Cumulative Balance</th>
+                <th className="py-2 pr-3" style={{ minWidth: 200 }}>Remarks</th>
               </tr>
             </thead>
             <tbody>
@@ -861,12 +875,12 @@ function HandCostTab({ state, setState, cycleKey, setCycleKey }) {
                 const cum = cumulativeByDate[d];
                 const cumColor = cum < 0 ? COLOR.red : COLOR.green;
                 return (
-                  <tr key={d} className="border-b border-[#e6ecf5] hover:bg-[#f5f8fd]" style={{ borderLeft: `3px solid ${st.color}` }}>
-                    <td className="py-2 pr-3 font-mono text-xs text-[#475569]">{d}</td>
+                  <tr key={d} className="border-b border-[var(--line2)] hover:bg-[var(--hover)]" style={{ borderLeft: `3px solid ${st.color}` }}>
+                    <td className="py-2 pr-3 font-mono text-xs text-[var(--text3)]">{d}</td>
                     {["officeBudget", "handBudget", "officeActual", "handActual"].map((f) => (
                       <td key={f} className="py-2 pr-3">
                         <MoneyInput value={e[f]} onChange={(v) => updateDay(d, f, v)}
-                          className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm font-mono text-[#172033] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[100px] transition-colors" />
+                          className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm font-mono text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[100px] transition-colors" />
                       </td>
                     ))}
                     <td className="py-2 pr-3">
@@ -882,6 +896,10 @@ function HandCostTab({ state, setState, cycleKey, setCycleKey }) {
                       <span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0" style={{ color: cumColor, backgroundColor: cumColor + "22" }}>
                         {cum < 0 ? "Deficit" : "Saved"}
                       </span>
+                    </td>
+                    <td className="py-2 pr-3">
+                      <input type="text" value={e.remarks || ""} placeholder="Note…" onChange={(ev) => updateDay(d, "remarks", ev.target.value)}
+                        className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8] w-full min-w-[180px]" />
                     </td>
                   </tr>
                 );
@@ -932,13 +950,13 @@ function VisitBillTab({ state, setState }) {
       <Card className="p-4">
         <div className="flex flex-wrap gap-2 mb-4">
           <div className="relative flex-1 min-w-[180px]">
-            <Search size={14} className="absolute left-2 top-2.5 text-[#5b6b84]" />
+            <Search size={14} className="absolute left-2 top-2.5 text-[var(--muted)]" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search client…"
-              className="bg-[#f3f6fb] border border-[#d5deec] rounded-md pl-7 pr-2 py-1.5 text-sm text-[#172033] w-full focus:outline-none focus:border-[#1d4ed8]" />
+              className="bg-[var(--bg)] border border-[var(--line)] rounded-md pl-7 pr-2 py-1.5 text-sm text-[var(--text)] w-full focus:outline-none focus:border-[#1d4ed8]" />
           </div>
           <Select value={branch} onChange={(e) => setBranch(e.target.value)} options={[{ value: "", label: "All Branches" }, ...branches.map((b) => ({ value: b, label: b }))]} />
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm text-[#172033] focus:outline-none focus:border-[#1d4ed8]" />
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="bg-[#f3f6fb] border border-[#d5deec] rounded-md px-2 py-1.5 text-sm text-[#172033] focus:outline-none focus:border-[#1d4ed8]" />
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8]" />
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="bg-[var(--bg)] border border-[var(--line)] rounded-md px-2 py-1.5 text-sm text-[var(--text)] focus:outline-none focus:border-[#1d4ed8]" />
         </div>
         <SectionTitle sub="Independent from all other tabs — client visit tracking only">Visit Bill</SectionTitle>
         <EditableTable
@@ -980,12 +998,12 @@ function Info({ title, sub, children }) {
 function Line2({ left, right, color }) {
   return (
     <div className="flex justify-between gap-3">
-      <span className="text-[#334155] break-words min-w-0">{left}</span>
-      <span className="font-mono shrink-0" style={{ color: color || "#172033" }}>{right}</span>
+      <span className="text-[var(--text2)] break-words min-w-0">{left}</span>
+      <span className="font-mono shrink-0" style={{ color: color || "var(--text)" }}>{right}</span>
     </div>
   );
 }
-const Empty = ({ text }) => <p className="text-xs text-[#5b6b84]">{text}</p>;
+const Empty = ({ text }) => <p className="text-xs text-[var(--muted)]">{text}</p>;
 
 function Insights({ state, monthK, income, expense, rows }) {
   const rate = income > 0 ? Math.round(((income - expense) / income) * 100) : null;
@@ -1046,7 +1064,7 @@ function Insights({ state, monthK, income, expense, rows }) {
   const thisName = shortMonth(monthK);
   const lastName = shortMonth(shiftKey(monthK, -1));
   const spentTotal = sumOf(rows, "actual");
-  const Note = ({ children }) => <p className="text-[11px] text-[#5b6b84] mb-2">{children}</p>;
+  const Note = ({ children }) => <p className="text-[11px] text-[var(--muted)] mb-2">{children}</p>;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1076,7 +1094,7 @@ function Insights({ state, monthK, income, expense, rows }) {
             <Line2
               left={c.head}
               right={c.now === 0 ? "Not entered yet" : fmt(Math.abs(c.diff)) + (c.diff > 0 ? " more" : " less")}
-              color={c.now === 0 ? "#5b6b84" : c.diff > 0 ? COLOR.red : COLOR.green}
+              color={c.now === 0 ? "var(--muted)" : c.diff > 0 ? COLOR.red : COLOR.green}
             />
             <Note>{lastName}: {fmt(c.before)} · {thisName}: {fmt(c.now)}</Note>
           </div>
@@ -1123,7 +1141,7 @@ function SummaryTab({ state, setState, year, month }) {
   const setMonthEnd = () => {
     const label = `${MONTH_NAMES[month - 1]} ${year}`;
     const ask = (what, current) => {
-      const v = window.prompt(`${what} at closing (23) of ${label} (TK)`, current ?? "");
+      const v = window.prompt(`${what} at the closing of ${label} (23 ${MONTH_NAMES[month % 12]}) (TK)`, current ?? "");
       if (v === null || v.trim() === "") return null;
       const n = Number(v.replace(/,/g, ""));
       if (!Number.isFinite(n)) { window.alert("Please enter numbers only. Nothing was saved."); return null; }
@@ -1188,9 +1206,9 @@ function SummaryTab({ state, setState, year, month }) {
         <StatCard label="Remaining Budget" value={remainingBudget} color="cyan" statusLabel={remStatus.label} />
       </div>
 
-      {isPast && !snap && <p className="text-xs text-[#5b6b84]">No closing balance is saved for this month yet. Use the button below to enter it.</p>}
-      {!missing && <p className="text-xs text-[#5b6b84]">{isPast ? `Locked on ${CLOSING_DAY} ${MONTH_NAMES[month - 1]}.` : `Running balance. Locks on ${CLOSING_DAY} ${MONTH_NAMES[month - 1]}.`}</p>}
-      {carried && <p className="text-xs text-[#5b6b84]">Carried forward from {MONTH_NAMES[Number(snap.from.slice(5)) - 1]} {snap.from.slice(0, 4)}. You can edit it below.</p>}
+      {isPast && !snap && <p className="text-xs text-[var(--muted)]">No closing balance is saved for this month yet. Use the button below to enter it.</p>}
+      {!missing && <p className="text-xs text-[var(--muted)]">{MONTH_NAMES[month - 1]} = {cycleLabel(key)}. {isPast ? "Locked." : `Running balance. Locks on ${CLOSING_DAY} ${MONTH_NAMES[month % 12]}.`}</p>}
+      {carried && <p className="text-xs text-[var(--muted)]">Carried forward from {MONTH_NAMES[Number(snap.from.slice(5)) - 1]} {snap.from.slice(0, 4)}. You can edit it below.</p>}
       {isPast && <GhostBtn onClick={setMonthEnd}>{snap && !carried ? "Edit" : "Enter"} {MONTH_NAMES[month - 1]} closing balance</GhostBtn>}
 
       <Insights state={state} monthK={key} income={totalIncome} expense={totalExpense} rows={expenseAdj} />
@@ -1201,10 +1219,10 @@ function SummaryTab({ state, setState, year, month }) {
           <div style={{ width: "100%", height: 260 }}>
             <ResponsiveContainer>
               <BarChart data={trend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#d5deec" />
-                <XAxis dataKey="month" stroke="#5b6b84" fontSize={11} />
-                <YAxis stroke="#5b6b84" fontSize={11} />
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                <XAxis dataKey="month" stroke="var(--muted)" fontSize={11} />
+                <YAxis stroke="var(--muted)" fontSize={11} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="Income" fill="#047857" radius={[3,3,0,0]} />
                 <Bar dataKey="Expense" fill="#c0392b" radius={[3,3,0,0]} />
@@ -1218,15 +1236,15 @@ function SummaryTab({ state, setState, year, month }) {
           <div style={{ width: "100%", height: 260 }}>
             <ResponsiveContainer>
               <LineChart data={trend.map((t) => ({ month: t.month, Net: t.Income - t.Expense }))} margin={{ top: 20, right: 20, bottom: 0, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#d5deec" />
-                <XAxis dataKey="month" stroke="#5b6b84" fontSize={11} />
-                <YAxis stroke="#5b6b84" fontSize={11} />
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                <XAxis dataKey="month" stroke="var(--muted)" fontSize={11} />
+                <YAxis stroke="var(--muted)" fontSize={11} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} />
                 <Line type="monotone" dataKey="Net" stroke="#1d4ed8" strokeWidth={2} dot={{ r: 3 }}
                   label={({ x, y, value, index }) => {
                     if (!value) return <g key={index} />;
                     const short = Math.abs(value) >= 1000 ? +(value / 1000).toFixed(1) + "k" : Math.round(value);
-                    return <text key={index} x={x} y={value < 0 ? y + 16 : y - 8} textAnchor="middle" fontSize={10} fill={value < 0 ? "#b91c1c" : "#172033"}>{short}</text>;
+                    return <text key={index} x={x} y={value < 0 ? y + 16 : y - 8} textAnchor="middle" fontSize={10} fill={value < 0 ? "#b91c1c" : "var(--text)"}>{short}</text>;
                   }} />
               </LineChart>
             </ResponsiveContainer>
@@ -1235,18 +1253,18 @@ function SummaryTab({ state, setState, year, month }) {
 
         <Card className="p-4">
           <SectionTitle sub={`Closing net worth of each month — ${year}`}>Monthly Net Worth</SectionTitle>
-          {netTrend.length === 0 && <p className="text-xs text-[#5b6b84] mb-2">No closing balance saved for {year} yet.</p>}
+          {netTrend.length === 0 && <p className="text-xs text-[var(--muted)] mb-2">No closing balance saved for {year} yet.</p>}
           <div style={{ width: "100%", height: 260 }}>
             <ResponsiveContainer>
               <LineChart data={netTrend} margin={{ top: 20, right: 24, bottom: 0, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#d5deec" />
-                <XAxis dataKey="month" stroke="#5b6b84" fontSize={11} padding={{ left: 12, right: 12 }} />
-                <YAxis stroke="#5b6b84" fontSize={11} />
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} formatter={(v) => fmt(v)} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                <XAxis dataKey="month" stroke="var(--muted)" fontSize={11} padding={{ left: 12, right: 12 }} />
+                <YAxis stroke="var(--muted)" fontSize={11} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} formatter={(v) => fmt(v)} />
                 <Line type="monotone" dataKey="Net" stroke="#2563eb" strokeWidth={2.5} dot={{ r: 3 }}
                   label={({ x, y, value, index }) => {
                     const short = Math.abs(value) >= 1000 ? +(value / 1000).toFixed(1) + "k" : Math.round(value);
-                    return <text key={index} x={x} y={value < 0 ? y + 16 : y - 8} textAnchor="middle" fontSize={10} fill={value < 0 ? "#c0392b" : "#172033"}>{short}</text>;
+                    return <text key={index} x={x} y={value < 0 ? y + 16 : y - 8} textAnchor="middle" fontSize={10} fill={value < 0 ? "#c0392b" : "var(--text)"}>{short}</text>;
                   }} />
               </LineChart>
             </ResponsiveContainer>
@@ -1261,7 +1279,7 @@ function SummaryTab({ state, setState, year, month }) {
                 <Pie data={alData} dataKey="value" nameKey="name" innerRadius={50} outerRadius={85} paddingAngle={3}>
                   {alData.map((_, i) => <Cell key={i} fill={i === 0 ? "#047857" : "#c0392b"} />)}
                 </Pie>
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} formatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} formatter={(v) => fmt(v)} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
               </PieChart>
             </ResponsiveContainer>
@@ -1276,7 +1294,7 @@ function SummaryTab({ state, setState, year, month }) {
                 <Pie data={expenseBreakdown} dataKey="value" nameKey="name" outerRadius={85} label={false}>
                   {expenseBreakdown.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
                 </Pie>
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} formatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} formatter={(v) => fmt(v)} />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -1290,7 +1308,7 @@ function SummaryTab({ state, setState, year, month }) {
                 <Pie data={assetDist} dataKey="value" nameKey="name" outerRadius={85}>
                   {assetDist.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
                 </Pie>
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} formatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} formatter={(v) => fmt(v)} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
               </PieChart>
             </ResponsiveContainer>
@@ -1305,7 +1323,7 @@ function SummaryTab({ state, setState, year, month }) {
                 <Pie data={liabilityDist} dataKey="value" nameKey="name" outerRadius={85}>
                   {liabilityDist.map((_, i) => <Cell key={i} fill={PIE_COLORS[(i+3) % PIE_COLORS.length]} />)}
                 </Pie>
-                <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d5deec", fontSize: 12 }} formatter={(v) => fmt(v)} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", fontSize: 12 }} formatter={(v) => fmt(v)} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
               </PieChart>
             </ResponsiveContainer>
@@ -1340,7 +1358,7 @@ function exportExcel(state, tab, year, month, cycleKey) {
     const cyc = state.handCostCycles[cycleKey] || { daily: {} };
     const rows = dates.map((d) => {
       const e = cyc.daily[d] || { officeBudget:0, handBudget:0, officeActual:0, handActual:0 };
-      return { Date: d, OfficeBudget: num(e.officeBudget), HandBudget: num(e.handBudget), OfficeActual: num(e.officeActual), HandActual: num(e.handActual), Remaining: (num(e.officeBudget)+num(e.handBudget))-(num(e.officeActual)+num(e.handActual)) };
+      return { Date: d, OfficeBudget: num(e.officeBudget), HandBudget: num(e.handBudget), OfficeActual: num(e.officeActual), HandActual: num(e.handActual), Remaining: (num(e.officeBudget)+num(e.handBudget))-(num(e.officeActual)+num(e.handActual)), Remarks: e.remarks || "" };
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Hand Cost");
     XLSX.writeFile(wb, `Hand_Cost_${cycleKey}.xlsx`);
@@ -1385,17 +1403,17 @@ function NavList({ tab, setTab, collapsed, onNavigate }) {
               collapsed ? "px-0 justify-center" : "px-3.5"
             } ${
               active
-                ? "bg-[#e7eafd] text-[#312e81] shadow-[inset_0_0_0_1px_#c7d2fe]"
-                : "text-[#475569] hover:bg-[#f1f5fb] hover:text-[#1e293b]"
+                ? "bg-[var(--activebg)] text-[var(--activetext)] shadow-[inset_0_0_0_1px_var(--activeline)]"
+                : "text-[var(--text3)] hover:bg-[var(--sidehover)] hover:text-[var(--sidetext)]"
             }`}
           >
             <span
               className={`flex items-center justify-center w-8 h-8 rounded-[9px] shrink-0 transition-colors ${
-                active ? "" : "bg-[#eef1f6] group-hover:bg-white"
+                active ? "" : "bg-[var(--chip)] group-hover:bg-white"
               }`}
               style={active ? { backgroundColor: t.accent + "1f" } : {}}
             >
-              <Icon size={17} strokeWidth={2.25} style={{ color: active ? t.accent : "#64748b" }} />
+              <Icon size={17} strokeWidth={2.25} style={{ color: active ? t.accent : "var(--sidemuted)" }} />
             </span>
             {!collapsed && <span className="truncate">{t.label}</span>}
             {!collapsed && active && (
@@ -1419,8 +1437,8 @@ function App() {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(() => Number(openBalanceKey().slice(0, 4)));
+  const [month, setMonth] = useState(() => Number(openBalanceKey().slice(5)));
   const [cycleKey, setCycleKey] = useState(() => {
     const d = now.getDate();
     const y = now.getFullYear(); const m = now.getMonth() + 1;
@@ -1429,10 +1447,20 @@ function App() {
   const [sumYear, setSumYear] = useState(() => Number(openBalanceKey().slice(0, 4)));
   const [sumMonth, setSumMonth] = useState(() => Number(openBalanceKey().slice(5)));
   const saveTimer = useRef(null);
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  const toggleTheme = () => {
+    const next = !dark;
+    document.documentElement.classList.toggle("dark", next);
+    storage.set("theme", next ? "dark" : "light");
+    setDark(next);
+  };
   const loadFailed = useRef(false);
   const fileRef = useRef(null);
 
-  const hydrate = (parsed) => ({ ...defaultState(), ...parsed, liabilities: { ...defaultState().liabilities, ...(parsed.liabilities || {}) } });
+  const hydrate = (raw) => {
+    const parsed = upgradeClosing(raw);
+    return { ...defaultState(), ...parsed, liabilities: { ...defaultState().liabilities, ...(parsed.liabilities || {}) } };
+  };
 
   const backup = () => {
     const blob = new Blob([JSON.stringify(state)], { type: "application/json" });
@@ -1509,7 +1537,7 @@ function App() {
 
   return (
     <div
-      className="min-h-screen w-full flex bg-[#f3f6fb] text-[#172033]"
+      className="min-h-screen w-full flex bg-[var(--bg)] text-[var(--text)]"
       style={{
         fontFamily: "'Plus Jakarta Sans', sans-serif",
         backgroundImage: "radial-gradient(circle at 15% 0%, rgba(37,99,235,0.08), transparent 45%), radial-gradient(circle at 85% 100%, rgba(79,154,103,0.05), transparent 45%)",
@@ -1545,6 +1573,7 @@ function App() {
           </div>
           <div className="flex gap-2 flex-wrap">
             <GhostBtn className="!text-white !border-white/40 hover:!bg-white/15" onClick={backup}>Backup</GhostBtn>
+            <GhostBtn className="!text-white !border-white/40 hover:!bg-white/15" onClick={toggleTheme}>{dark ? "☀ Light" : "🌙 Dark"}</GhostBtn>
             <GhostBtn className="!text-white !border-white/40 hover:!bg-white/15" onClick={() => fileRef.current.click()}>Restore</GhostBtn>
             <input ref={fileRef} type="file" accept=".json,application/json" onChange={restore} className="hidden" />
             <GhostBtn className="!text-white !border-white/40 hover:!bg-white/15" onClick={() => exportExcel(state, tab, year, month, cycleKey)}><Download size={14} /> Excel</GhostBtn>
@@ -1553,7 +1582,7 @@ function App() {
         </div>
 
         {!loaded ? (
-          <p className="text-sm text-[#5b6b84]">Loading your ledger…</p>
+          <p className="text-sm text-[var(--muted)]">Loading your ledger…</p>
         ) : (
           <div key={tab} className="tab-fade">
             {tab === "balance" && <BalanceSheetTab state={state} setState={setState} />}
@@ -1563,11 +1592,11 @@ function App() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-end gap-3">
                   <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-[#5b6b84] mb-1">Year</label>
+                    <label className="block text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Year</label>
                     <Select value={sumYear} onChange={(e) => setSumYear(Number(e.target.value))} options={Array.from({length:9},(_,i)=>2023+i).map((y) => ({ value: y, label: y }))} />
                   </div>
                   <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-[#5b6b84] mb-1">Month</label>
+                    <label className="block text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">Month</label>
                     <Select value={sumMonth} onChange={(e) => setSumMonth(Number(e.target.value))} options={MONTH_NAMES.map((m, i) => ({ value: i + 1, label: m }))} />
                   </div>
                 </div>
@@ -1581,18 +1610,18 @@ function App() {
 
       {/* Desktop right-side nav: collapsible */}
       <aside
-        className={`no-print hidden md:flex md:flex-col border-l border-[#e2e8f0] transition-all duration-200 relative z-10 ${navCollapsed ? "w-16" : "w-60"}`}
-        style={{ background: "linear-gradient(180deg, #fbfcff 0%, #f4f6fd 100%)" }}
+        className={`no-print hidden md:flex md:flex-col border-l border-[var(--sideline)] transition-all duration-200 relative z-10 ${navCollapsed ? "w-16" : "w-60"}`}
+        style={{ background: "linear-gradient(180deg, var(--side1) 0%, var(--side2) 100%)" }}
       >
-        <div className="flex items-center justify-between px-3.5 py-5 border-b border-[#e2e8f0]">
+        <div className="flex items-center justify-between px-3.5 py-5 border-b border-[var(--sideline)]">
           {!navCollapsed && (
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "linear-gradient(135deg, #4f46e5, #6366f1)" }}>
                 <span className="font-mono text-xs font-semibold text-white">৳</span>
               </div>
               <div>
-                <p className="font-serif text-sm leading-tight text-[#1e293b]" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Ledger</p>
-                <p className="text-[10px] text-[#64748b] tracking-wide">Personal Finance</p>
+                <p className="font-serif text-sm leading-tight text-[var(--sidetext)]" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Ledger</p>
+                <p className="text-[10px] text-[var(--sidemuted)] tracking-wide">Personal Finance</p>
               </div>
             </div>
           )}
@@ -1603,7 +1632,7 @@ function App() {
           )}
         </div>
         <button onClick={() => setNavCollapsed((c) => !c)} title={navCollapsed ? "Expand menu" : "Collapse menu"}
-          className="mx-2.5 mt-3 p-1.5 rounded-lg border border-[#e2e8f0] bg-white text-[#64748b] hover:bg-[#f1f5fb] hover:text-[#1e293b] transition-colors shrink-0 flex items-center justify-center self-end">
+          className="mx-2.5 mt-3 p-1.5 rounded-lg border border-[var(--sideline)] bg-white text-[var(--sidemuted)] hover:bg-[var(--sidehover)] hover:text-[var(--sidetext)] transition-colors shrink-0 flex items-center justify-center self-end">
           {navCollapsed ? <ChevronsLeft size={15} /> : <ChevronsRight size={15} />}
         </button>
         <NavList tab={tab} setTab={setTab} collapsed={navCollapsed} />
@@ -1621,19 +1650,19 @@ function App() {
           {/* Solid opaque drawer panel */}
           <aside
             className="absolute right-0 top-0 bottom-0 w-[80vw] max-w-[300px] flex flex-col shadow-2xl"
-            style={{ background: "linear-gradient(180deg, #fbfcff 0%, #f4f6fd 100%)", opacity: 1, zIndex: 101 }}
+            style={{ background: "linear-gradient(180deg, var(--side1) 0%, var(--side2) 100%)", opacity: 1, zIndex: 101 }}
           >
-            <div className="flex items-center justify-between px-4 py-4 border-b border-[#e2e8f0] shrink-0">
+            <div className="flex items-center justify-between px-4 py-4 border-b border-[var(--sideline)] shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: "linear-gradient(135deg, #4f46e5, #6366f1)" }}>
                   <span className="font-mono text-xs font-semibold text-white">৳</span>
                 </div>
-                <p className="font-serif text-sm text-[#1e293b]" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Ledger</p>
+                <p className="font-serif text-sm text-[var(--sidetext)]" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Ledger</p>
               </div>
               <button
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Close navigation"
-                className="p-2.5 rounded-full bg-white border border-[#e2e8f0] text-[#475569] shadow-sm hover:bg-[#f1f5fb] hover:text-[#1e293b] transition-colors shrink-0"
+                className="p-2.5 rounded-full bg-white border border-[var(--sideline)] text-[var(--text3)] shadow-sm hover:bg-[var(--sidehover)] hover:text-[var(--sidetext)] transition-colors shrink-0"
               >
                 <X size={19} />
               </button>
